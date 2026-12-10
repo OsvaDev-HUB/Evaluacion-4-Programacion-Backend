@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -42,6 +43,8 @@ INSTALLED_APPS = [
     # API REST (ES4)
     'rest_framework',
     'rest_framework_simplejwt',
+    # Lista negra para invalidar los refresh tokens ya usados
+    'rest_framework_simplejwt.token_blacklist',
 ]
 
 MIDDLEWARE = [
@@ -147,8 +150,25 @@ AUTHENTICATION_BACKENDS = [
 
 # Configuración de Django REST Framework para la API del catálogo (ES4)
 REST_FRAMEWORK = {
+    # JWT va primero para que una petición sin token responda 401 (y no 403)
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ),
+    # Lectura pública y escritura solo para administradores autenticados
+    'DEFAULT_PERMISSION_CLASSES': (
+        'catalogo.permissions.LecturaPublicaEscrituraAdmin',
+    ),
+}
+
+# Configuración de los tokens JWT (simplejwt)
+SIMPLE_JWT = {
+    # El token de acceso dura poco: si alguien lo roba, sirve por pocos minutos
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    # Cada refresco entrega un refresh nuevo y el anterior queda en la lista negra
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
+    'UPDATE_LAST_LOGIN': True,
+    'AUTH_HEADER_TYPES': ('Bearer',),
 }
