@@ -23,6 +23,8 @@ from catalogo.views import AccesoView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    # API REST del catálogo (ES4)
+    path('api/', include('catalogo.api_urls')),
     path(
         'cuenta/ingresar/',
         AccesoView.as_view(),
