@@ -1,0 +1,789 @@
+{
+  "info": {
+    "name": "API Catálogo El Tornillo - ES4",
+    "description": "Pruebas de la API REST de productos con JWT (Evaluación 4). Ejecutar las carpetas en orden: cada request guarda en variables lo que usa el siguiente. Las contraseñas no se guardan aquí: se pasan al ejecutar con --env-var.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000/api"
+    },
+    {
+      "key": "adminUser",
+      "value": ""
+    },
+    {
+      "key": "adminPass",
+      "value": ""
+    },
+    {
+      "key": "clienteUser",
+      "value": "cliente"
+    },
+    {
+      "key": "clientePass",
+      "value": ""
+    },
+    {
+      "key": "access",
+      "value": ""
+    },
+    {
+      "key": "refresh",
+      "value": ""
+    },
+    {
+      "key": "refreshViejo",
+      "value": ""
+    },
+    {
+      "key": "accessCliente",
+      "value": ""
+    },
+    {
+      "key": "productoId",
+      "value": ""
+    },
+    {
+      "key": "idInexistente",
+      "value": "99999"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Autenticación",
+      "item": [
+        {
+          "name": "Token con el superusuario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Entrega access y refresh\", function () {",
+                  "    const datos = pm.response.json();",
+                  "    pm.expect(datos).to.have.property(\"access\");",
+                  "    pm.expect(datos).to.have.property(\"refresh\");",
+                  "    pm.collectionVariables.set(\"access\", datos.access);",
+                  "    pm.collectionVariables.set(\"refresh\", datos.refresh);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/token/",
+            "description": "Código esperado: 200. Con usuario y contraseña correctos simplejwt entrega el par access y refresh.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{adminUser}}\",\n  \"password\": \"{{adminPass}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Token con contraseña incorrecta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"No entrega tokens\", function () {",
+                  "    pm.expect(pm.response.json()).to.not.have.property(\"access\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/token/",
+            "description": "Código esperado: 401. Credenciales malas: no se entrega token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{adminUser}}\",\n  \"password\": \"clave-incorrecta\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Refresh válido",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Se guarda el refresh actual para intentar reutilizarlo en la siguiente prueba",
+                  "pm.collectionVariables.set(\"refreshViejo\", pm.collectionVariables.get(\"refresh\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Entrega access y un refresh distinto al anterior\", function () {",
+                  "    const datos = pm.response.json();",
+                  "    pm.expect(datos).to.have.property(\"access\");",
+                  "    pm.expect(datos.refresh).to.be.a(\"string\").and.not.equal(pm.collectionVariables.get(\"refreshViejo\"));",
+                  "    pm.collectionVariables.set(\"access\", datos.access);",
+                  "    pm.collectionVariables.set(\"refresh\", datos.refresh);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/token/refresh/",
+            "description": "Código esperado: 200. Con ROTATE_REFRESH_TOKENS entrega un access nuevo y también un refresh nuevo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reutilizar el refresh anterior",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"El token se rechaza por no ser válido\", function () {",
+                  "    pm.expect(pm.response.json().code).to.eql(\"token_not_valid\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/token/refresh/",
+            "description": "Código esperado: 401. Con BLACKLIST_AFTER_ROTATION el refresh ya usado queda en la lista negra.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refreshViejo}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Lectura pública",
+      "item": [
+        {
+          "name": "Listado de productos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Responde JSON con un arreglo de productos\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\");",
+                  "    const datos = pm.response.json();",
+                  "    pm.expect(datos).to.be.an(\"array\").that.is.not.empty;",
+                  "    pm.expect(datos[0]).to.include.all.keys(\"id\", \"nombre\", \"categoria\", \"precio\", \"stock\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/productos/",
+            "description": "Código esperado: 200. La lectura es pública: no necesita token."
+          }
+        },
+        {
+          "name": "Detalle existente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Es el producto pedido\", function () {",
+                  "    pm.expect(pm.response.json().id).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/productos/1/",
+            "description": "Código esperado: 200. El producto 1 viene en la fixture."
+          }
+        },
+        {
+          "name": "Detalle inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"Trae el mensaje de error\", function () {",
+                  "    pm.expect(pm.response.json()).to.have.property(\"detail\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/productos/{{idInexistente}}/",
+            "description": "Código esperado: 404. No existe un producto con ese id."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Escritura sin permisos",
+      "item": [
+        {
+          "name": "POST sin token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Pide autenticación Bearer\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.include(\"Bearer\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/",
+            "description": "Código esperado: 401. La escritura exige un token JWT.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Llave inglesa 10 pulgadas\",\n  \"categoria\": \"Herramientas manuales\",\n  \"precio\": 7990,\n  \"stock\": 12,\n  \"descripcion\": \"Llave ajustable de acero cromado con escala en milímetros.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST con token falso",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"El token se rechaza por no ser válido\", function () {",
+                  "    pm.expect(pm.response.json().code).to.eql(\"token_not_valid\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer token.falso.123"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/",
+            "description": "Código esperado: 401. Un token mal formado o con firma inválida se rechaza.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Llave inglesa 10 pulgadas\",\n  \"categoria\": \"Herramientas manuales\",\n  \"precio\": 7990,\n  \"stock\": 12,\n  \"descripcion\": \"Llave ajustable de acero cromado con escala en milímetros.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Token del usuario cliente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Guarda el access del cliente\", function () {",
+                  "    pm.collectionVariables.set(\"accessCliente\", pm.response.json().access);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/token/",
+            "description": "Código esperado: 200. Un cliente de la tienda sí puede obtener su token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{clienteUser}}\",\n  \"password\": \"{{clientePass}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST con token de cliente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test(\"Explica que solo un administrador puede escribir\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.include(\"administrador\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessCliente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/",
+            "description": "Código esperado: 403. Autenticado, pero no es administrador: no puede modificar el catálogo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Llave inglesa 10 pulgadas\",\n  \"categoria\": \"Herramientas manuales\",\n  \"precio\": 7990,\n  \"stock\": 12,\n  \"descripcion\": \"Llave ajustable de acero cromado con escala en milímetros.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. CRUD autenticado",
+      "item": [
+        {
+          "name": "POST válido",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test(\"Devuelve el producto creado con su id\", function () {",
+                  "    const datos = pm.response.json();",
+                  "    pm.expect(datos.id).to.be.a(\"number\");",
+                  "    pm.expect(datos.nombre).to.eql(\"Llave inglesa 10 pulgadas\");",
+                  "    pm.collectionVariables.set(\"productoId\", datos.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access}}"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/",
+            "description": "Código esperado: 201. Crea el producto con el token del superusuario.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Llave inglesa 10 pulgadas\",\n  \"categoria\": \"Herramientas manuales\",\n  \"precio\": 7990,\n  \"stock\": 12,\n  \"descripcion\": \"Llave ajustable de acero cromado con escala en milímetros.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST inválido",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Trae un error por cada campo inválido\", function () {",
+                  "    pm.expect(pm.response.json()).to.include.all.keys(\"nombre\", \"categoria\", \"precio\", \"stock\", \"descripcion\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access}}"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/",
+            "description": "Código esperado: 400. El serializer rechaza nombre corto, categoría vacía, precio 0, stock negativo y falta de descripción.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"ab\",\n  \"categoria\": \"\",\n  \"precio\": 0,\n  \"stock\": -3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PUT completo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Se guardaron los datos nuevos\", function () {",
+                  "    const datos = pm.response.json();",
+                  "    pm.expect(datos.nombre).to.eql(\"Llave inglesa 12 pulgadas\");",
+                  "    pm.expect(datos.precio).to.eql(9490);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access}}"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/{{productoId}}/",
+            "description": "Código esperado: 200. Reemplaza todos los campos del producto creado.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Llave inglesa 12 pulgadas\",\n  \"categoria\": \"Herramientas manuales\",\n  \"precio\": 9490,\n  \"stock\": 8,\n  \"descripcion\": \"Llave ajustable de acero cromado con escala en milímetros.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH parcial",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Cambió el stock y se mantuvo el precio\", function () {",
+                  "    const datos = pm.response.json();",
+                  "    pm.expect(datos.stock).to.eql(3);",
+                  "    pm.expect(datos.precio).to.eql(9490);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access}}"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/{{productoId}}/",
+            "description": "Código esperado: 200. Cambia solo el stock; el resto queda igual.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stock\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH con precio negativo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"El error es del campo precio\", function () {",
+                  "    pm.expect(pm.response.json()).to.have.property(\"precio\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access}}"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/{{productoId}}/",
+            "description": "Código esperado: 400. El precio debe ser mayor a 0.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"precio\": -500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204\", function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access}}"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/{{productoId}}/",
+            "description": "Código esperado: 204. Elimina el producto creado en esta corrida."
+          }
+        },
+        {
+          "name": "GET del producto eliminado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/productos/{{productoId}}/",
+            "description": "Código esperado: 404. Después del DELETE ya no existe."
+          }
+        },
+        {
+          "name": "DELETE inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access}}"
+              }
+            ],
+            "url": "{{baseUrl}}/productos/{{idInexistente}}/",
+            "description": "Código esperado: 404. No se puede eliminar lo que no existe."
+          }
+        }
+      ]
+    }
+  ]
+}

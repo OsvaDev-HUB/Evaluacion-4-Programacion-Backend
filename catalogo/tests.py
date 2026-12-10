@@ -5,6 +5,8 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
+from rest_framework.test import APITestCase
 
 from .models import ConsultaCliente, DetallePedido, Pedido, PerfilCliente, Producto, Suscripcion
 from .views import cargar_productos
@@ -408,7 +410,8 @@ class TiendaTests(CatalogoAisladoMixin, TestCase):
         self.assertContains(response, pedido.nombre)
         self.assertContains(response, pedido.email)
         self.assertContains(response, pedido.telefono)
-        self.assertContains(response, f"{pedido.fecha:%Y-%m-%d}")
+        # La página muestra la fecha en hora de Chile, no en UTC
+        self.assertContains(response, f"{timezone.localtime(pedido.fecha):%Y-%m-%d}")
         self.assertContains(response, "Productos del pedido")
         self.assertContains(response, "$12.990 por unidad")
         self.assertContains(response, "Volver a pedidos de la tienda")
@@ -989,3 +992,114 @@ class ClientesTests(CatalogoAisladoMixin, TestCase):
 
         for modelo in (Pedido, ConsultaCliente, PerfilCliente, Suscripcion):
             self.assertIn(modelo, admin.site._registry)
+
+
+class ApiProductosTests(CatalogoAisladoMixin, APITestCase):
+    # Pruebas de la API REST de la ES4: lectura pública y escritura protegida con JWT
+
+    URL_LISTA = "/api/productos/"
+    NUEVO = {
+        "nombre": "Llave inglesa 10 pulgadas",
+        "categoria": "Herramientas manuales",
+        "precio": 7990,
+        "stock": 12,
+        "descripcion": "Llave ajustable de acero cromado.",
+    }
+
+    def setUp(self):
+        super().setUp()
+        get_user_model().objects.create_superuser("superadmin", password="Clave-super-123!")
+
+    def url_detalle(self, pk):
+        return f"{self.URL_LISTA}{pk}/"
+
+    def pedir_tokens(self, username="superadmin", password="Clave-super-123!"):
+        return self.client.post("/api/token/", {"username": username, "password": password}, format="json")
+
+    def autenticar(self, **credenciales):
+        access = self.pedir_tokens(**credenciales).json()["access"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+
+    def test_listado_es_publico_y_responde_json(self):
+        response = self.client.get(self.URL_LISTA)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/json")
+        self.assertEqual(len(response.json()), 40)
+        self.assertEqual(set(response.json()[0]), {"id", "nombre", "categoria", "precio", "stock", "descripcion"})
+
+    def test_detalle_existente_e_inexistente(self):
+        response = self.client.get(self.url_detalle(1))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["nombre"], Producto.objects.get(pk=1).nombre)
+        self.assertEqual(self.client.get(self.url_detalle(99999)).status_code, 404)
+
+    def test_escritura_sin_token_responde_401(self):
+        peticiones = [
+            self.client.post(self.URL_LISTA, self.NUEVO, format="json"),
+            self.client.put(self.url_detalle(1), self.NUEVO, format="json"),
+            self.client.patch(self.url_detalle(1), {"stock": 1}, format="json"),
+            self.client.delete(self.url_detalle(1)),
+        ]
+        for response in peticiones:
+            self.assertEqual(response.status_code, 401)
+            self.assertIn("Bearer", response["WWW-Authenticate"])
+        # Nada cambió en la base de datos
+        self.assertEqual(Producto.objects.count(), 40)
+        self.assertNotEqual(Producto.objects.get(pk=1).stock, 1)
+
+    def test_token_falso_responde_401(self):
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer token.falso.123")
+        response = self.client.post(self.URL_LISTA, self.NUEVO, format="json")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["code"], "token_not_valid")
+
+    def test_credenciales_malas_no_entregan_token(self):
+        response = self.pedir_tokens(password="incorrecta")
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn("access", response.json())
+
+    def test_crud_completo_con_token_del_superusuario(self):
+        self.autenticar()
+        response = self.client.post(self.URL_LISTA, self.NUEVO, format="json")
+        self.assertEqual(response.status_code, 201)
+        url = self.url_detalle(response.json()["id"])
+
+        datos_put = dict(self.NUEVO, nombre="Llave inglesa 12 pulgadas", precio=9490)
+        response = self.client.put(url, datos_put, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["precio"], 9490)
+
+        response = self.client.patch(url, {"stock": 3}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["stock"], 3)
+        self.assertEqual(response.json()["nombre"], "Llave inglesa 12 pulgadas")
+
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_datos_invalidos_responden_400(self):
+        self.autenticar()
+        response = self.client.post(self.URL_LISTA, {"nombre": "ab", "categoria": "  ", "precio": 0, "stock": -3}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(set(response.json()), {"nombre", "categoria", "precio", "stock", "descripcion"})
+        response = self.client.patch(self.url_detalle(1), {"precio": 0}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("precio", response.json())
+        self.assertEqual(Producto.objects.count(), 40)
+
+    def test_cliente_con_token_no_puede_escribir(self):
+        # El cliente de la tienda (usuarios.json) obtiene token, pero no es administrador
+        self.autenticar(username="cliente", password="ClienteTornillo2026!")
+        response = self.client.post(self.URL_LISTA, self.NUEVO, format="json")
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.get(self.URL_LISTA).status_code, 200)
+
+    def test_refresh_entrega_tokens_nuevos_y_el_usado_queda_en_lista_negra(self):
+        refresh = self.pedir_tokens().json()["refresh"]
+        response = self.client.post("/api/token/refresh/", {"refresh": refresh}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.json())
+        self.assertNotEqual(response.json()["refresh"], refresh)
+        # El refresh ya usado no sirve de nuevo
+        response = self.client.post("/api/token/refresh/", {"refresh": refresh}, format="json")
+        self.assertEqual(response.status_code, 401)

@@ -5,53 +5,45 @@
 <h1 align="center">Ferretería El Tornillo</h1>
 
 <p align="center">
-  Catálogo online con CRUD web, reportes con ORM, formulario de clientes y sesiones<br>
-  Evaluación Sumativa 3 · Programación Back End (TI3041)
+  API REST del catálogo con Django REST Framework y autenticación JWT<br>
+  Evaluación Sumativa 4 · Programación Back End (TI3041)
 </p>
 
 ---
 
-Proyecto desarrollado con Django para la Evaluación Sumativa 3 de Programación Back End. Corresponde a la variante A de la pauta: un catálogo online para una ferretería con 40 productos (nombre, categoría, precio y stock).
+Proyecto desarrollado con Django para la Evaluación Sumativa 4 de Programación Back End. Corresponde a la variante A de la pauta: un catálogo online para una ferretería con 40 productos (nombre, categoría, precio y stock).
 
-El proyecto parte del código de la Evaluación Sumativa 2. En esta evaluación el negocio gestiona su catálogo directamente desde el sitio, obtiene reportes calculados con el ORM y recibe consultas de sus clientes guardadas en la base de datos.
+El proyecto parte del código de la Evaluación Sumativa 3 (tienda, CRUD web, reportes y clientes). En esta evaluación el negocio expone su catálogo como una **API REST** para integrarlo con otras aplicaciones: la lectura es pública, la escritura está protegida con **JWT** y todo responde en JSON.
 
-## Novedades de la ES3 por etapa
+## Novedades de la ES4 por etapa
 
-### Etapa 0: entorno
+### Etapa 0: DRF
 
-- Repositorio nuevo con el proyecto de la ES2 funcionando, la base de datos migrada y los 40 productos cargados desde la fixture.
+- Repositorio nuevo con el proyecto de la ES3 funcionando y los 40 productos cargados desde la fixture.
+- Instalación de `djangorestframework` y `djangorestframework-simplejwt`, agregados a `requirements.txt`, a `INSTALLED_APPS` y al bloque `REST_FRAMEWORK` de `settings.py`.
 
-### Etapa 1: CRUD del catálogo desde la web
+### Etapa 1: lectura
 
-- Crear, editar y eliminar productos desde `/gestion/`, sin usar `/admin`.
-- El formulario `ProductoForm` es un `ModelForm` del modelo `Producto`, con validaciones (precio mayor a $0, descripción obligatoria y foto JPG, PNG o WebP de hasta 5 MB).
-- Eliminar pide confirmación en una página propia y solo borra con POST.
-- Después de cada operación se vuelve al listado de gestión, que lee los productos desde la base de datos.
-- Ajuste rápido de stock con botones − y + en la tabla, sin dejar el stock en negativo.
+- `ProductoSerializer` (`catalogo/serializers.py`), un `ModelSerializer` con validaciones: nombre de al menos 3 caracteres, categoría no vacía, precio mayor a $0, stock no negativo y descripción obligatoria.
+- `GET /api/productos/` (listado completo) y `GET /api/productos/<id>/` (detalle), con 200 o 404.
 
-### Etapa 2: reportes con ORM
+### Etapa 2: escritura
 
-- **Reporte 1, resumen por categoría** (`/gestion/reportes/categorias/`): cantidad de productos, agotados, unidades en stock, precio promedio, rango de precios y valor del inventario por categoría, con `values()` + `annotate()`. Los totales del catálogo salen de `aggregate()`.
-- Además muestra la distribución del stock en cuatro niveles (`Count` con `filter=Q(...)`) y los 5 productos con más dinero en bodega (`annotate(F("precio") * F("stock"))` + `order_by`).
-- **Reporte 2, stock crítico** (`/gestion/reportes/stock-critico/`): productos con stock igual o menor a un umbral (10 por defecto, se puede cambiar), usando `filter()` y `order_by()`, con filtro opcional por categoría.
-- Todos los cálculos se hacen en la vista con el ORM; los templates solo muestran los valores.
-- Los dos reportes se descargan en Excel (`.xlsx`) con `openpyxl`.
-- Los reportes se abren desde el menú «Mi cuenta» de la cabecera de `base.html` y desde las pestañas de gestión.
+- `POST`, `PUT`, `PATCH` y `DELETE` con las vistas genéricas de DRF (`ListCreateAPIView` y `RetrieveUpdateDestroyAPIView`).
+- Los datos inválidos se rechazan con 400 y un mensaje por cada campo.
 
-### Etapa 3: clientes, sesiones y seguridad
+### Etapa 3: JWT
 
-- **Modelo `ConsultaCliente`** (nombre, correo, mensaje, producto de interés opcional y fecha automática), registrado en `/admin`.
-- **Formulario de consultas** (`/consultas/`) hecho con `ModelForm`: campos obligatorios, correo válido y largo mínimo (nombre de 3 letras y mensaje de 10 caracteres). La vista guarda la consulta en la base de datos y muestra una página de confirmación.
-- **Sesiones:** la ficha de cada producto guarda en `request.session` los últimos 3 productos visitados; se muestran en la ficha y en «Mi cuenta».
-- **Seguridad:** todos los formularios llevan `{% csrf_token %}` y las acciones que cambian datos solo aceptan POST. Las pruebas revisan que un envío sin token sea rechazado y que los datos inválidos muestren mensajes claros.
-- **Pedidos en la base de datos:** los pedidos pasan del archivo JSON a los modelos `Pedido` y `DetallePedido`, con estados (Recibido, En preparación, Listo para retiro, Entregado y Cancelado).
-- **Para el cliente:** rastreo del pedido, cancelación mientras está «Recibido» (el stock vuelve a la tienda), «Mis consultas» con la respuesta de la tienda, edición de sus datos (`PerfilCliente`) y suscripción a ofertas.
-- **Para el administrador:** cambio de estado de los pedidos, bandeja de consultas para responder, reporte de ventas (más vendidos, ingresos por categoría y pedidos por estado) y lista de suscriptores, todo con descarga en Excel donde corresponde.
+- `POST /api/token/` entrega el par de tokens (access y refresh) y `POST /api/token/refresh/` los renueva.
+- Permiso propio `LecturaPublicaEscrituraAdmin` (`catalogo/permissions.py`): leer es público; escribir exige un token de un administrador. Sin token responde 401 y con el token de un cliente responde 403.
+- Recomendaciones de seguridad aplicadas (detalle en `uso_ia.md`): access de 15 minutos, refresh de 1 día, rotación del refresh con lista negra (`token_blacklist`) y JWT como primera autenticación para que la falta de token responda 401.
 
-### Etapa 4: entrega
+### Etapa 4: pruebas y entrega
 
+- Colección de pruebas generada con IA: 19 requests en Postman (`pruebas/coleccion_api_productos.postman_collection.json`) y la misma batería en curl (`pruebas/pruebas_curl.sh`).
+- Resultados reales (esperado vs obtenido, incluida la falla inicial y su corrección) y capturas de Postman en `pruebas_api.md`.
+- Pruebas automáticas de la API en `catalogo/tests.py` (`ApiProductosTests`).
 - Documento de uso de IA (`uso_ia.md`) en la raíz del repositorio.
-- README actualizado y verificación del repositorio desde un clon limpio.
 
 ## Instalación
 
@@ -95,7 +87,66 @@ El comando `loaddata productos` carga los 40 productos de la fixture en la base 
 
 Las cuentas de la tienda (`admin` y `cliente`) vienen de la ES1 y están guardadas en `data/usuarios.json`. El superusuario se crea con `createsuperuser` usando esos datos.
 
-## Rutas principales
+En la API, el superusuario y la cuenta `admin` pueden escribir; la cuenta `cliente` puede obtener un token, pero solo leer (recibe 403 al intentar escribir).
+
+## API REST
+
+Base: `http://127.0.0.1:8000/api/`
+
+| Método | Ruta | Acceso | Respuesta |
+| --- | --- | --- | --- |
+| `POST` | `/api/token/` | Público | 200 con `access` y `refresh`, o 401 con credenciales malas |
+| `POST` | `/api/token/refresh/` | Público | 200 con un `access` y un `refresh` nuevos, o 401 si el refresh no es válido |
+| `GET` | `/api/productos/` | Público | 200 con el listado completo |
+| `GET` | `/api/productos/<id>/` | Público | 200 con el producto, o 404 |
+| `POST` | `/api/productos/` | Administrador con token | 201, o 400 con datos inválidos |
+| `PUT` | `/api/productos/<id>/` | Administrador con token | 200, 400 o 404 |
+| `PATCH` | `/api/productos/<id>/` | Administrador con token | 200, 400 o 404 |
+| `DELETE` | `/api/productos/<id>/` | Administrador con token | 204 o 404 |
+
+Sin token, cualquier escritura responde **401**; con el token de un cliente responde **403**.
+
+Campos del producto: `id` (solo lectura), `nombre`, `categoria`, `precio`, `stock` y `descripcion`.
+
+### Flujo con JWT
+
+```bash
+# 1. Obtener los tokens con el superusuario
+curl -X POST http://127.0.0.1:8000/api/token/ \
+  -H "Content-Type: application/json" \
+  -d '{"username": "superadmin", "password": "SuperAdminTornillo2026!"}'
+
+# 2. Crear un producto enviando el access en la cabecera Authorization
+curl -X POST http://127.0.0.1:8000/api/productos/ \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <access>" \
+  -d '{"nombre": "Llave inglesa 10 pulgadas", "categoria": "Herramientas manuales", "precio": 7990, "stock": 12, "descripcion": "Llave ajustable de acero cromado."}'
+
+# 3. Cuando el access vence (15 minutos), pedir uno nuevo con el refresh
+curl -X POST http://127.0.0.1:8000/api/token/refresh/ \
+  -H "Content-Type: application/json" \
+  -d '{"refresh": "<refresh>"}'
+```
+
+El refresh rota: cada refresco entrega uno nuevo y el anterior queda en la lista negra, así que no se puede volver a usar.
+
+### Pruebas de la API
+
+Con el servidor levantado y el superusuario creado:
+
+```bash
+# Colección de Postman con Postman CLI
+postman collection run pruebas/coleccion_api_productos.postman_collection.json \
+  --env-var "adminUser=superadmin" --env-var "adminPass=SuperAdminTornillo2026!" \
+  --env-var "clientePass=ClienteTornillo2026!"
+
+# La misma batería con curl
+ADMIN_USER=superadmin ADMIN_PASS='SuperAdminTornillo2026!' CLIENTE_PASS='ClienteTornillo2026!' bash pruebas/pruebas_curl.sh
+```
+
+La colección también se puede importar en la app de Postman (completando las variables `adminUser`, `adminPass` y `clientePass`). Los resultados obtenidos están en `pruebas_api.md`.
+
+## Rutas del sitio web (desde la ES3)
 
 Tienda y clientes:
 
@@ -128,13 +179,19 @@ Administración de la tienda (cuenta `admin`, desde el menú «Mi cuenta»):
 - `catalogo/excel.py`: arma los archivos Excel de los reportes (solo da formato; los datos vienen de la vista).
 - `catalogo/admin.py`: configuración de los modelos en Django Admin.
 - `catalogo/urls.py`: rutas de la tienda y de la gestión.
+- `catalogo/serializers.py`: `ProductoSerializer` con las validaciones de la API.
+- `catalogo/api_views.py`: vistas de la API (listado, creación, detalle, actualización y eliminación).
+- `catalogo/api_urls.py`: rutas de la API y de los tokens JWT, incluidas bajo `/api/`.
+- `catalogo/permissions.py`: permiso de lectura pública y escritura solo para administradores.
 - `catalogo/migrations/`: migraciones de los modelos.
 - `catalogo/fixtures/productos.json`: poblamiento inicial de 40 productos.
 - `catalogo/backends.py` y `catalogo/usuarios.py`: login de la tienda con `data/usuarios.json`.
-- `catalogo/tests.py`: pruebas automáticas del sitio.
+- `catalogo/tests.py`: pruebas automáticas del sitio y de la API.
 - `catalogo/templates/`: templates del sitio.
 - `catalogo/static/catalogo/`: estilos, JavaScript e imágenes.
-- `config/settings.py`: configuración del proyecto y de la base de datos.
+- `config/settings.py`: configuración del proyecto, de la base de datos, de DRF y de simplejwt.
+- `pruebas/`: colección de Postman, script curl y capturas de la ejecución en Postman.
+- `pruebas_api.md`: resultados de las pruebas de la API (esperado vs obtenido).
 - `uso_ia.md`: registro del uso de IA durante la evaluación.
 
 ## Comprobación

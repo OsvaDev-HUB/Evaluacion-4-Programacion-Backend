@@ -44,3 +44,7 @@ Public/
 
 # Fotos subidas desde la administración
 media/
+
+# Carpetas que crea la app de Postman al enlazar el proyecto
+.postman/
+postman/
